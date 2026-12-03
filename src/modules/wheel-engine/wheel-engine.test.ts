@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import {
+  TWO_PI,
+  computeWheelSlices,
+  createSpinPlan,
+  easeOutQuint,
+  hasCrossedSliceBoundary,
+  resolveSliceAtPointer,
+  sampleSpinAngle,
+  stepFlapperPhysics,
+  type WheelEntry,
+} from "./index";
+
+const sampleEntries: WheelEntry[] = [
+  { id: "a", text: "Opción A", color: "#E11D48", weight: 1, hidden: false },
+  { id: "b", text: "Opción B", color: "#2563EB", weight: 2, hidden: false },
+  { id: "c", text: "Opción C", color: "#059669", weight: 1, hidden: true },
+  { id: "d", text: "Opción D", color: "#D97706", weight: 1, hidden: false },
+];
+
+describe("wheel-engine interface", () => {
+  it("computes proportional slices excluding hidden entries and spanning [0, 2π]", () => {
+    const slices = computeWheelSlices(sampleEntries);
+    expect(slices).toHaveLength(3);
+    expect(slices.map((s) => s.entry.id)).toEqual(["a", "b", "d"]);
+
+    expect(slices[0]!.startAngle).toBe(0);
+    expect(slices[0]!.sweepAngle).toBeCloseTo(TWO_PI * 0.25, 10);
+    expect(slices[1]!.sweepAngle).toBeCloseTo(TWO_PI * 0.5, 10);
+    expect(slices[2]!.sweepAngle).toBeCloseTo(TWO_PI * 0.25, 10);
+    expect(slices[2]!.endAngle).toBe(TWO_PI);
+  });
+
+  it("resolves exact slice at fixed right-hand pointer (0 rad) under clockwise rotation", () => {
+    const slices = computeWheelSlices(sampleEntries);
+    // Slices:
+    // a: [0, 0.5π)
+    // b: [0.5π, 1.5π)
+    // d: [1.5π, 2π)
+
+    // At wheelAngle = 0, local 0 rad is at pointer -> 'a'
+    expect(resolveSliceAtPointer(slices, 0)?.entry.id).toBe("a");
+
+    // Rotate clockwise by 0.25π -> slice 'd' [1.5π, 2π) moves to [1.75π, 2.25π), covering 0 rad!
+    expect(resolveSliceAtPointer(slices, Math.PI * 0.25)?.entry.id).toBe("d");
+
+    // Rotate clockwise by π -> local angle π is at 0 rad -> inside 'b' [0.5π, 1.5π)
+    expect(resolveSliceAtPointer(slices, Math.PI)?.entry.id).toBe("b");
+
+    // Multi-turn invariance
+    expect(
+      resolveSliceAtPointer(slices, Math.PI + 12 * TWO_PI)?.entry.id,
+    ).toBe("b");
+  });
+
+  it("plans spins whose settled sample matches expectedWinner identically", () => {
+    const slices = computeWheelSlices(sampleEntries);
+
+    for (let i = 0; i < 50; i += 1) {
+      const plan = createSpinPlan(slices, i * 0.37, {
+        minRevolutions: 6,
+        maxRevolutions: 9,
+        durationMs: 4000,
+      });
+      expect(plan).not.toBeNull();
+      const finalSample = sampleSpinAngle(plan!, 4000);
+      expect(finalSample.done).toBe(true);
+      expect(finalSample.angle).toBe(plan!.targetAngle);
+
+      const resolved = resolveSliceAtPointer(slices, finalSample.angle);
+      expect(resolved?.entry.id).toBe(plan!.expectedWinner.entry.id);
+    }
+  });
+
+  it("applies long-tail easeOutQuint suspense deceleration", () => {
+    expect(easeOutQuint(0)).toBe(0);
+    expect(easeOutQuint(1)).toBe(1);
+    // First half of time covers 96.875% of travel, leaving slow dramatic suspense in final seconds
+    expect(easeOutQuint(0.5)).toBeCloseTo(0.96875, 10);
+  });
+
+  it("deflects flapper on boundary crossing and decays back to zero via spring physics", () => {
+    const slices = computeWheelSlices(sampleEntries);
+    let state = stepFlapperPhysics(
+      { angle: 0, velocity: 0 },
+      {
+        slices,
+        wheelAngle: 0.2,
+        angularVelocity: 3.0,
+        crossedBoundary: true,
+        dtSeconds: 0.016,
+      },
+    );
+    expect(state.angle).toBeGreaterThan(0.15);
+
+    // Let spring decay at rest over ~0.6s
+    for (let i = 0; i < 40; i += 1) {
+      state = stepFlapperPhysics(state, {
+        slices,
+        wheelAngle: 0.2,
+        angularVelocity: 0,
+        crossedBoundary: false,
+        dtSeconds: 0.016,
+      });
+    }
+    expect(state.angle).toBe(0);
+    expect(state.velocity).toBe(0);
+  });
+
+  it("detects weighted slice boundary crossings accurately", () => {
+    const slices = computeWheelSlices(sampleEntries);
+    // At angle 0 -> 'a'. At angle 0.1 -> pointerLocal = 2π - 0.1 -> 'd'! Crossed seam at 0 rad!
+    expect(hasCrossedSliceBoundary(slices, 0, 0.1)).toBe(true);
+    // Within 'd' ([1.5π, 2π)): angle 0.1 (local 1.968π) to 0.2 (local 1.936π) stays inside 'd'
+    expect(hasCrossedSliceBoundary(slices, 0.1, 0.2)).toBe(false);
+  });
+});
