@@ -53,9 +53,6 @@ function ImportEntriesModalBody() {
   const [secondaryNameColumnIndex, setSecondaryNameColumnIndex] = useState<
     number | null
   >(null);
-  const [weightColumnIndex, setWeightColumnIndex] = useState<number | null>(
-    null,
-  );
   const [hasHeader, setHasHeader] = useState(true);
   const [deduplicate, setDeduplicate] = useState(false);
   const [importMode, setImportMode] = useState<ImportMode>("replace");
@@ -80,7 +77,6 @@ function ImportEntriesModalBody() {
     setHasHeader(targetSheet.inferredHasHeader);
     setNameColumnIndex(targetSheet.inferredNameCol);
     setSecondaryNameColumnIndex(targetSheet.inferredSecondaryNameCol);
-    setWeightColumnIndex(targetSheet.inferredWeightCol);
   };
 
   const handleProcessFile = async (file: File) => {
@@ -127,7 +123,7 @@ function ImportEntriesModalBody() {
       sheetIndex,
       nameColumnIndex,
       secondaryNameColumnIndex,
-      weightColumnIndex,
+      weightColumnIndex: null,
       hasHeader,
       deduplicate,
     });
@@ -136,7 +132,6 @@ function ImportEntriesModalBody() {
     sheetIndex,
     nameColumnIndex,
     secondaryNameColumnIndex,
-    weightColumnIndex,
     hasHeader,
     deduplicate,
   ]);
@@ -351,9 +346,6 @@ function ImportEntriesModalBody() {
                               if (secondaryNameColumnIndex === nextCol) {
                                 setSecondaryNameColumnIndex(null);
                               }
-                              if (weightColumnIndex === nextCol) {
-                                setWeightColumnIndex(null);
-                              }
                             }}
                             className="w-full rounded-lg border border-[#282C3A] bg-[#10131A] px-3 py-2 text-sm text-[#F4F4F6] focus:border-[#4A5068] focus:outline-none"
                           >
@@ -396,12 +388,6 @@ function ImportEntriesModalBody() {
                               const nextVal =
                                 raw === "" ? null : Number.parseInt(raw, 10);
                               setSecondaryNameColumnIndex(nextVal);
-                              if (
-                                nextVal !== null &&
-                                weightColumnIndex === nextVal
-                              ) {
-                                setWeightColumnIndex(null);
-                              }
                             }}
                             className="w-full rounded-lg border border-[#282C3A] bg-[#10131A] px-3 py-2 text-sm text-[#F4F4F6] focus:border-[#4A5068] focus:outline-none"
                           >
@@ -425,58 +411,6 @@ function ImportEntriesModalBody() {
                             })}
                           </select>
                         </div>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="import-weight-col-select"
-                          className="mb-1.5 block text-xs font-medium text-[#B4B8C5]"
-                        >
-                          Columna de peso (Weight)
-                        </label>
-                        <select
-                          id="import-weight-col-select"
-                          data-testid="import-weight-col-select"
-                          value={
-                            weightColumnIndex === null
-                              ? ""
-                              : String(weightColumnIndex)
-                          }
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setWeightColumnIndex(
-                              raw === "" ? null : Number.parseInt(raw, 10),
-                            );
-                          }}
-                          className="w-full rounded-lg border border-[#282C3A] bg-[#10131A] px-3 py-2 text-sm text-[#F4F4F6] focus:border-[#4A5068] focus:outline-none"
-                        >
-                          <option value="">Ninguna / Peso igual</option>
-                          {Array.from({ length: currentSheet.columnCount }).map(
-                            (_, colIdx) => {
-                              if (
-                                colIdx === nameColumnIndex ||
-                                colIdx === secondaryNameColumnIndex
-                              ) {
-                                return null;
-                              }
-                              const isPopulated =
-                                currentSheet.populatedColumns.includes(colIdx);
-                              if (!isPopulated) return null;
-                              const sampleLabel =
-                                currentSheet.rows[0]?.[colIdx]?.slice(0, 22) ||
-                                "Datos";
-                              const isNumeric =
-                                currentSheet.numericColumns.includes(colIdx);
-                              return (
-                                <option key={colIdx} value={colIdx}>
-                                  Columna {getColumnLetter(colIdx)} (
-                                  {sampleLabel}
-                                  {isNumeric ? " - numérica" : ""})
-                                </option>
-                              );
-                            },
-                          )}
-                        </select>
                       </div>
                     </div>
                   )}
@@ -599,9 +533,6 @@ function ImportEntriesModalBody() {
                             {item.text}
                           </span>
                         </div>
-                        <span className="shrink-0 rounded bg-[#181C26] px-2 py-0.5 text-[11px] font-medium text-[#9498A6] tabular-nums">
-                          Peso {item.weight}
-                        </span>
                       </li>
                     ))}
                   </ul>

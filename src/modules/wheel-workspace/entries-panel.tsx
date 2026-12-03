@@ -39,13 +39,12 @@ export function EntriesPanel() {
   const [bulkDraft, setBulkDraft] = useState<string | null>(null);
 
   const slices = computeWheelSlices(entries);
-  const totalWeight = slices.reduce((sum, s) => sum + s.entry.weight, 0);
   const canSpin = slices.length > 0 && !isSpinning;
 
   const handleQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftText.trim() || isSpinning) return;
-    addEntry(draftText.trim(), 1);
+    addEntry(draftText.trim());
     setDraftText("");
   };
 
@@ -228,7 +227,7 @@ export function EntriesPanel() {
           {entries.length > 0 && (
             <div className="flex items-center justify-between px-5 pt-2.5 pb-1 text-[11px] font-medium text-[#7E8394]">
               <span>Opción y color</span>
-              <span className="pr-14">Peso y proporción</span>
+              <span>Acciones</span>
             </div>
           )}
 
@@ -244,13 +243,7 @@ export function EntriesPanel() {
                 </p>
               </div>
             ) : (
-              entries.map((entry) => {
-                const sharePct =
-                  !entry.hidden && totalWeight > 0
-                    ? Math.round((entry.weight / totalWeight) * 100)
-                    : 0;
-
-                return (
+              entries.map((entry) => (
                   <div
                     key={entry.id}
                     data-testid="entry-row"
@@ -288,30 +281,6 @@ export function EntriesPanel() {
                       }`}
                     />
 
-                    {/* Weight numeric input + live share */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-8 text-right text-[11px] text-[#7E8394] tabular-nums">
-                        {entry.hidden ? "0%" : `${sharePct}%`}
-                      </span>
-                      <input
-                        type="number"
-                        aria-label={`Peso de ${entry.text}`}
-                        title="Peso relativo del segmento"
-                        disabled={isSpinning}
-                        min={0.1}
-                        max={999}
-                        step="any"
-                        value={entry.weight}
-                        onChange={(e) => {
-                          const parsed = Number.parseFloat(e.target.value);
-                          if (Number.isFinite(parsed) && parsed > 0) {
-                            updateEntry(entry.id, { weight: parsed });
-                          }
-                        }}
-                        className="w-12 rounded-md border border-[#262A36] bg-[#101218] px-1.5 py-1 text-center text-xs font-medium text-[#E2E4EC] tabular-nums focus:border-[#4A5068] focus:outline-none"
-                      />
-                    </div>
-
                     {/* Visibility toggle */}
                     <button
                       type="button"
@@ -346,8 +315,7 @@ export function EntriesPanel() {
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                );
-              })
+              ))
             )}
           </div>
         </div>

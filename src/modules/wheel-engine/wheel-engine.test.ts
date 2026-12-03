@@ -19,32 +19,32 @@ const sampleEntries: WheelEntry[] = [
 ];
 
 describe("wheel-engine interface", () => {
-  it("computes proportional slices excluding hidden entries and spanning [0, 2π]", () => {
+  it("computes strictly equal slices excluding hidden entries and spanning [0, 2π]", () => {
     const slices = computeWheelSlices(sampleEntries);
     expect(slices).toHaveLength(3);
     expect(slices.map((s) => s.entry.id)).toEqual(["a", "b", "d"]);
 
     expect(slices[0]!.startAngle).toBe(0);
-    expect(slices[0]!.sweepAngle).toBeCloseTo(TWO_PI * 0.25, 10);
-    expect(slices[1]!.sweepAngle).toBeCloseTo(TWO_PI * 0.5, 10);
-    expect(slices[2]!.sweepAngle).toBeCloseTo(TWO_PI * 0.25, 10);
+    expect(slices[0]!.sweepAngle).toBeCloseTo(TWO_PI / 3, 10);
+    expect(slices[1]!.sweepAngle).toBeCloseTo(TWO_PI / 3, 10);
+    expect(slices[2]!.sweepAngle).toBeCloseTo(TWO_PI / 3, 10);
     expect(slices[2]!.endAngle).toBe(TWO_PI);
   });
 
   it("resolves exact slice at fixed right-hand pointer (0 rad) under clockwise rotation", () => {
     const slices = computeWheelSlices(sampleEntries);
-    // Slices:
-    // a: [0, 0.5π)
-    // b: [0.5π, 1.5π)
-    // d: [1.5π, 2π)
+    // Equal 3 slices:
+    // a: [0, 2π/3)
+    // b: [2π/3, 4π/3)
+    // d: [4π/3, 2π)
 
     // At wheelAngle = 0, local 0 rad is at pointer -> 'a'
     expect(resolveSliceAtPointer(slices, 0)?.entry.id).toBe("a");
 
-    // Rotate clockwise by 0.25π -> slice 'd' [1.5π, 2π) moves to [1.75π, 2.25π), covering 0 rad!
+    // Rotate clockwise by 0.25π -> slice 'd' [4π/3, 2π) covers 0 rad
     expect(resolveSliceAtPointer(slices, Math.PI * 0.25)?.entry.id).toBe("d");
 
-    // Rotate clockwise by π -> local angle π is at 0 rad -> inside 'b' [0.5π, 1.5π)
+    // Rotate clockwise by π -> local angle π is inside 'b' [2π/3, 4π/3)
     expect(resolveSliceAtPointer(slices, Math.PI)?.entry.id).toBe("b");
 
     // Multi-turn invariance

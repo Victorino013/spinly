@@ -21,11 +21,11 @@ describe("wheel-store interface & persistence seam", () => {
     const storage = createMemoryStorage();
     const store = createWheelStore(storage);
 
-    store.getState().addEntry("Arepas", 3);
+    store.getState().addEntry("Arepas");
     const entriesAfterAdd = store.getState().entries;
     expect(entriesAfterAdd).toHaveLength(7);
     expect(entriesAfterAdd[6]?.text).toBe("Arepas");
-    expect(entriesAfterAdd[6]?.weight).toBe(3);
+    expect(entriesAfterAdd[6]?.weight).toBe(1);
 
     // Verify JSON was persisted to storage adapter
     const rawSaved = storage.getItem(WHEEL_STORAGE_KEY);
@@ -116,7 +116,7 @@ describe("wheel-store interface & persistence seam", () => {
     expect(store.getState().entries[2]?.color).not.toBe(
       store.getState().entries[1]?.color,
     );
-    expect(store.getState().entries[2]?.weight).toBe(4);
+    expect(store.getState().entries[2]?.weight).toBe(1);
   });
 
   it("saves, switches, renames, duplicates, deletes, and reloads saved wheels with full settings", () => {

@@ -3,13 +3,11 @@
 import { useEffect } from "react";
 import { EyeOff, Sparkles, X } from "lucide-react";
 import { stopSound } from "@/modules/audio-engine";
-import { computeWheelSlices } from "@/modules/wheel-engine";
 import { useWheelStore } from "@/modules/wheel-store";
 import { cancelWinnerEffects } from "@/modules/winner-effects";
 
 export function WinnerDialog() {
   const winner = useWheelStore((s) => s.winner);
-  const entries = useWheelStore((s) => s.entries);
   const winnerEffects = useWheelStore((s) => s.winnerEffects);
   const dismissWinner = useWheelStore((s) => s.dismissWinner);
   const hideWinner = useWheelStore((s) => s.hideWinner);
@@ -31,12 +29,6 @@ export function WinnerDialog() {
   }, [shouldRender, dismissWinner]);
 
   if (!shouldRender || !winner) return null;
-
-  const slices = computeWheelSlices(entries);
-  const winningSlice = slices.find((s) => s.entry.id === winner.id);
-  const sharePercent = winningSlice
-    ? Math.round(winningSlice.share * 1000) / 10
-    : null;
 
   const resolvedTitle =
     winnerEffects.popupTitle.trim().length > 0
@@ -110,12 +102,6 @@ export function WinnerDialog() {
               {winner.text}
             </h2>
           </div>
-
-          {sharePercent !== null && (
-            <p className="mt-2.5 text-xs text-[#8E93A4] tabular-nums">
-              Peso {winner.weight} ({sharePercent}% de la ruleta activa)
-            </p>
-          )}
 
           {winnerEffects.autoRemoveAfter2s && (
             <div

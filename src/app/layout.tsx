@@ -19,7 +19,7 @@ const bricolage = Bricolage_Grotesque({
 export const metadata: Metadata = {
   title: "Spinly | Ruleta de decisiones precisas",
   description:
-    "Ruleta interactiva con pesos proporcionales, selección aleatoria criptográfica y edición en tiempo real.",
+    "Ruleta interactiva con selección aleatoria criptográfica, efectos personalizables y edición en tiempo real.",
 };
 
 export default function RootLayout({

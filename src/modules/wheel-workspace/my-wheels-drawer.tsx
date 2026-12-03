@@ -179,7 +179,7 @@ function MyWheelsDrawerBody() {
                 Aún no tienes ruletas guardadas
               </h3>
               <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#8E93A4]">
-                Guarda tus listas de opciones, pesos, sonidos y efectos para alternar entre distintas ruletas al instante.
+                Guarda tus listas de opciones, colores, sonidos y efectos para alternar entre distintas ruletas al instante.
               </p>
               <button
                 type="button"

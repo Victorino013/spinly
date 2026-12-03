@@ -42,37 +42,27 @@ export function getPointerLocalAngle(wheelAngle: number): number {
 }
 
 /**
- * Builds proportional angular slices in [0, 2π) for all visible entries
- * with positive finite weights.
+ * Builds strictly equal angular slices in [0, 2π) for all visible entries
+ * so every active option has the exact same probability (1 / N).
  */
 export function computeWheelSlices(
   entries: readonly WheelEntry[],
 ): WheelSlice[] {
-  const active = entries.filter(
-    (entry) =>
-      !entry.hidden && Number.isFinite(entry.weight) && entry.weight > 0,
-  );
+  const active = entries.filter((entry) => !entry.hidden);
 
   if (active.length === 0) {
     return [];
   }
 
-  const totalWeight = active.reduce((sum, entry) => sum + entry.weight, 0);
-  if (totalWeight <= 0 || !Number.isFinite(totalWeight)) {
-    return [];
-  }
+  const count = active.length;
+  const share = 1 / count;
 
-  let cumulativeWeight = 0;
   return active.map((entry, index) => {
-    const startAngle = (cumulativeWeight / totalWeight) * TWO_PI;
-    cumulativeWeight += entry.weight;
+    const startAngle = (index / count) * TWO_PI;
     const endAngle =
-      index === active.length - 1
-        ? TWO_PI
-        : (cumulativeWeight / totalWeight) * TWO_PI;
+      index === count - 1 ? TWO_PI : ((index + 1) / count) * TWO_PI;
     const sweepAngle = Math.max(0, endAngle - startAngle);
     const midAngle = startAngle + sweepAngle / 2;
-    const share = entry.weight / totalWeight;
 
     return {
       entry,

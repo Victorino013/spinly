@@ -99,7 +99,7 @@ function clampSpinDuration(seconds: number): number {
 }
 
 function cloneEntries(entries: readonly WheelEntry[]): WheelEntry[] {
-  return entries.map((e) => ({ ...e }));
+  return entries.map((e) => ({ ...e, weight: 1 }));
 }
 
 export interface WheelStoreState {
@@ -230,11 +230,9 @@ export function createWheelStore(customStorage?: StateStorage) {
           set({ spinDuration: clampSpinDuration(seconds) });
         },
 
-        addEntry: (text = "", weight = 1) => {
+        addEntry: (text = "") => {
           set((state) => {
             const nextColor = pickSegmentColor(state.entries.length);
-            const cleanWeight =
-              Number.isFinite(weight) && weight > 0 ? weight : 1;
             const label =
               text.trim().length > 0
                 ? text.trim()
@@ -247,7 +245,7 @@ export function createWheelStore(customStorage?: StateStorage) {
                   id: generateUniqueId("entry"),
                   text: label,
                   color: nextColor,
-                  weight: cleanWeight,
+                  weight: 1,
                   hidden: false,
                 },
               ],
@@ -259,17 +257,10 @@ export function createWheelStore(customStorage?: StateStorage) {
           set((state) => ({
             entries: state.entries.map((entry) => {
               if (entry.id !== id) return entry;
-              const nextWeight =
-                patch.weight !== undefined
-                  ? Number.isFinite(patch.weight) && patch.weight > 0
-                    ? Math.min(999, Math.round(patch.weight * 100) / 100)
-                    : entry.weight
-                  : entry.weight;
-
               return {
                 ...entry,
                 ...patch,
-                weight: nextWeight,
+                weight: 1,
               };
             }),
           }));
@@ -465,10 +456,7 @@ export function createWheelStore(customStorage?: StateStorage) {
               id: generateUniqueId("entry"),
               text: item.text.trim(),
               color: pickSegmentColor(colorOffset + idx),
-              weight:
-                Number.isFinite(item.weight) && item.weight > 0
-                  ? Math.min(9999, Math.round(item.weight * 100) / 100)
-                  : 1,
+              weight: 1,
               hidden: false,
             }));
 
