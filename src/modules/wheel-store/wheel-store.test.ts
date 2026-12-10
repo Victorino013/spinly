@@ -177,4 +177,85 @@ describe("wheel-store interface & persistence seam", () => {
     store.getState().deleteSavedWheel(dup!.id);
     expect(store.getState().savedWheels).toHaveLength(2);
   });
+
+  it("supports importing, adding, syncing, and spinning with > 600 entries", () => {
+    const storage = createMemoryStorage();
+    const store = createWheelStore(storage);
+
+    const drafts = Array.from({ length: 750 }, (_, idx) => ({
+      text: `Participante ${idx + 1}`,
+      weight: 1,
+    }));
+
+    const imported = store.getState().importEntries(drafts, "replace");
+    expect(imported).toBe(750);
+    expect(store.getState().entries).toHaveLength(750);
+
+    store.getState().addEntry("Participante 751");
+    expect(store.getState().entries).toHaveLength(751);
+
+    const plan = store.getState().startSpin();
+    expect(plan).not.toBeNull();
+    const won = store.getState().completeSpin(plan!.targetAngle);
+    expect(won?.id).toBe(plan!.expectedWinner.entry.id);
+
+    const bulkLines = Array.from({ length: 800 }, (_, i) => `Línea ${i + 1}`).join(
+      "\n",
+    );
+    store.getState().syncFromMultilineText(bulkLines);
+    expect(store.getState().entries).toHaveLength(800);
+  });
+
+  it("supports extended spin durations up to 120s, clamps bounds, and persists with saved wheels", () => {
+    const storage = createMemoryStorage();
+    const store = createWheelStore(storage);
+
+    store.getState().setSpinDuration(60);
+    expect(store.getState().spinDuration).toBe(60);
+
+    const plan60 = store.getState().startSpin();
+    expect(plan60?.durationMs).toBe(60000);
+    store.getState().completeSpin(plan60!.targetAngle);
+
+    store.getState().setSpinDuration(200);
+    expect(store.getState().spinDuration).toBe(120);
+
+    store.getState().setSpinDuration(1);
+    expect(store.getState().spinDuration).toBe(3);
+
+    store.getState().applyWheelSettings({
+      soundSettings: store.getState().soundSettings,
+      winnerEffects: store.getState().winnerEffects,
+      spinDuration: 90,
+    });
+    expect(store.getState().spinDuration).toBe(90);
+
+    const saved = store.getState().saveCurrentWheel("Ruleta Larga");
+    expect(saved.spinDuration).toBe(90);
+
+    store.getState().setSpinDuration(5);
+    expect(store.getState().spinDuration).toBe(5);
+
+    store.getState().loadSavedWheel(saved.id);
+    expect(store.getState().spinDuration).toBe(90);
+  });
+
+  it("remains functional in memory when storage throws QuotaExceededError on large lists", () => {
+    const failingStorage: StateStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+      removeItem: () => undefined,
+    };
+
+    const store = createWheelStore(failingStorage);
+    const drafts = Array.from({ length: 700 }, (_, idx) => ({
+      text: `Elemento ${idx + 1}`,
+      weight: 1,
+    }));
+
+    expect(() => store.getState().importEntries(drafts, "replace")).not.toThrow();
+    expect(store.getState().entries).toHaveLength(700);
+  });
 });

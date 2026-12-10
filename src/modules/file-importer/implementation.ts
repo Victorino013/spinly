@@ -380,7 +380,7 @@ export function cleanEntryText(raw: string): string {
   text = text
     .replace(/^[-*+•‣▪]\s*\[[ xX]\]\s+/, "")
     .replace(/^[-*+•‣▪]\s+/, "")
-    .replace(/^\d{1,4}[.)]\s+(?=\S)/, "")
+    .replace(/^\d{1,6}[.)]\s+(?=\S)/, "")
     .trim();
 
   if (
@@ -696,21 +696,18 @@ export function extractPrimaryTable(rawRows: unknown[][]): string[][] {
     }
 
     // Even without a blank row, stop if a wide table suddenly hits a 1-2 cell "Total" / "Resumen" footer
-    if (keptRows.length >= 3) {
+    const rowFilled = countNonEmptyCells(row);
+    if (keptRows.length >= 3 && rowFilled <= 2 && isSummaryBannerRow(row)) {
       const sortedCounts = [...filledCounts].sort((a, b) => a - b);
       const medianFilled =
         sortedCounts[Math.floor(sortedCounts.length / 2)] ?? 1;
-      if (
-        medianFilled >= 4 &&
-        countNonEmptyCells(row) <= 2 &&
-        isSummaryBannerRow(row)
-      ) {
+      if (medianFilled >= 4) {
         break;
       }
     }
 
     keptRows.push(row);
-    filledCounts.push(countNonEmptyCells(row));
+    filledCounts.push(rowFilled);
     i += 1;
   }
 

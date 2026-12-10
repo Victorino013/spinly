@@ -11,6 +11,8 @@ import {
 import type { ImportedDraftEntry } from "@/modules/file-importer";
 import {
   DEFAULT_SPIN_DURATION_SECONDS,
+  MAX_SPIN_DURATION_SECONDS,
+  MIN_SPIN_DURATION_SECONDS,
   computeWheelSlices,
   createSpinPlan,
   resolveSliceAtPointer,
@@ -95,7 +97,10 @@ function generateUniqueId(prefix = "id"): string {
 
 function clampSpinDuration(seconds: number): number {
   if (!Number.isFinite(seconds)) return DEFAULT_SPIN_DURATION_SECONDS;
-  return Math.min(15, Math.max(3, Math.round(seconds)));
+  return Math.min(
+    MAX_SPIN_DURATION_SECONDS,
+    Math.max(MIN_SPIN_DURATION_SECONDS, Math.round(seconds)),
+  );
 }
 
 function cloneEntries(entries: readonly WheelEntry[]): WheelEntry[] {
@@ -191,6 +196,32 @@ const noopStorage: StateStorage = {
   setItem: () => undefined,
   removeItem: () => undefined,
 };
+
+function createSafeStorage(target: StateStorage): StateStorage {
+  return {
+    getItem: (name) => {
+      try {
+        return target.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name, value) => {
+      try {
+        target.setItem(name, value);
+      } catch {
+        // Ignore QuotaExceededError or restricted storage failures so large lists stay functional in memory
+      }
+    },
+    removeItem: (name) => {
+      try {
+        target.removeItem(name);
+      } catch {
+        // Ignore storage removal errors
+      }
+    },
+  };
+}
 
 const spanishCollator = new Intl.Collator("es", {
   sensitivity: "base",
@@ -671,9 +702,9 @@ export function createWheelStore(customStorage?: StateStorage) {
         name: WHEEL_STORAGE_KEY,
         skipHydration: true,
         storage: createJSONStorage<PersistedWheelSlice>(() => {
-          if (customStorage) return customStorage;
+          if (customStorage) return createSafeStorage(customStorage);
           if (typeof window !== "undefined" && window.localStorage) {
-            return window.localStorage;
+            return createSafeStorage(window.localStorage);
           }
           return noopStorage;
         }),

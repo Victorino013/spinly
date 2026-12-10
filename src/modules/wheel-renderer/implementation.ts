@@ -19,6 +19,201 @@ export interface WheelRenderState {
   readonly flapperAngle?: number;
 }
 
+interface CachedWheelDisc {
+  readonly slices: readonly WheelSlice[];
+  readonly size: number;
+  readonly dpr: number;
+  readonly fontStatus: string;
+  readonly canvas: HTMLCanvasElement;
+}
+
+const discCacheMap = new WeakMap<HTMLCanvasElement, CachedWheelDisc>();
+
+function getDocumentFontStatus(): string {
+  if (typeof document === "undefined") return "unknown";
+  return document.fonts?.status ?? "unknown";
+}
+
+function drawWheelDiscContent(
+  ctx: CanvasRenderingContext2D,
+  params: {
+    readonly slices: readonly WheelSlice[];
+    readonly size: number;
+    readonly wheelRadius: number;
+    readonly hubRadius: number;
+  },
+): void {
+  const { slices, size, wheelRadius, hubRadius } = params;
+
+  // 1. Colored wedges (micro-bleed prevents sub-pixel hairline gaps on dense wheels)
+  for (let i = 0; i < slices.length; i += 1) {
+    const slice = slices[i]!;
+    ctx.beginPath();
+    if (slices.length === 1) {
+      ctx.arc(0, 0, wheelRadius, 0, TWO_PI);
+    } else {
+      const bleed =
+        slices.length > 120 && i < slices.length - 1
+          ? Math.min(0.0025, slice.sweepAngle * 0.3)
+          : 0;
+      const endAngle = Math.min(TWO_PI, slice.endAngle + bleed);
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, wheelRadius, slice.startAngle, endAngle);
+      ctx.closePath();
+    }
+    ctx.fillStyle = slice.entry.color;
+    ctx.fill();
+  }
+
+  // 2. Adaptive seam lines between wedges so 400+ slices stay vivid instead of turning black
+  if (slices.length > 1 && slices.length <= 400) {
+    let seamInnerRadius = 0;
+    if (slices.length <= 60) {
+      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = "#0B0C0F";
+      seamInnerRadius = 0;
+    } else if (slices.length <= 180) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(11, 12, 15, 0.72)";
+      seamInnerRadius = hubRadius;
+    } else {
+      ctx.lineWidth = 0.55;
+      ctx.strokeStyle = "rgba(11, 12, 15, 0.4)";
+      seamInnerRadius = hubRadius;
+    }
+
+    for (const slice of slices) {
+      const cos = Math.cos(slice.startAngle);
+      const sin = Math.sin(slice.startAngle);
+      ctx.beginPath();
+      ctx.moveTo(cos * seamInnerRadius, sin * seamInnerRadius);
+      ctx.lineTo(cos * wheelRadius, sin * wheelRadius);
+      ctx.stroke();
+    }
+  }
+
+  // 3. Radial labels anchored near the outer rim (only legible for <= 120 slices)
+  if (slices.length <= 120) {
+    const outerTextPadding = Math.max(14, wheelRadius * 0.068);
+    const innerTextLimit = hubRadius + Math.max(10, wheelRadius * 0.045);
+    const maxLabelWidth = wheelRadius - outerTextPadding - innerTextLimit;
+
+    for (const slice of slices) {
+      if (slice.sweepAngle < 0.055 || maxLabelWidth <= 20) continue;
+
+      const chordAtMidRadius =
+        2 *
+        (wheelRadius * 0.62) *
+        Math.sin(Math.min(Math.PI / 2, slice.sweepAngle / 2));
+      const idealFontSize = Math.min(
+        Math.max(11, wheelRadius * 0.064),
+        Math.max(11, chordAtMidRadius * 0.46),
+        16.5,
+      );
+
+      if (chordAtMidRadius < 11) continue;
+
+      const { fill, shadow } = getContrastingTextColor(slice.entry.color);
+
+      ctx.save();
+      ctx.rotate(slice.midAngle);
+      ctx.font = `600 ${Math.round(idealFontSize)}px "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      const fitted = truncateToWidth(ctx, slice.entry.text.trim(), maxLabelWidth);
+      if (fitted) {
+        ctx.shadowColor = shadow;
+        ctx.shadowBlur = 2;
+        ctx.shadowOffsetY = 1;
+        ctx.fillStyle = fill;
+        ctx.fillText(fitted, wheelRadius - outerTextPadding, 0);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 4. Machined boundary pins at slice seams
+  if (slices.length > 1 && slices.length <= 48) {
+    const pinOrbit = wheelRadius - Math.max(5, wheelRadius * 0.025);
+    const pinRadius = Math.max(2.2, Math.min(3.4, size * 0.006));
+    for (const slice of slices) {
+      const px = Math.cos(slice.startAngle) * pinOrbit;
+      const py = Math.sin(slice.startAngle) * pinOrbit;
+      ctx.beginPath();
+      ctx.arc(px, py, pinRadius, 0, TWO_PI);
+      ctx.fillStyle = "#F4F4F6";
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(9, 9, 11, 0.75)";
+      ctx.stroke();
+    }
+  }
+}
+
+function getOrBuildDiscCanvas(
+  targetCanvas: HTMLCanvasElement,
+  params: {
+    readonly slices: readonly WheelSlice[];
+    readonly size: number;
+    readonly dpr: number;
+    readonly backingSize: number;
+    readonly wheelRadius: number;
+    readonly hubRadius: number;
+  },
+): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+
+  const fontStatus = getDocumentFontStatus();
+  const cached = discCacheMap.get(targetCanvas);
+  if (
+    cached &&
+    cached.slices === params.slices &&
+    cached.size === params.size &&
+    cached.dpr === params.dpr &&
+    cached.fontStatus === fontStatus
+  ) {
+    return cached.canvas;
+  }
+
+  const offscreen =
+    cached?.canvas ?? document.createElement("canvas");
+  if (
+    offscreen.width !== params.backingSize ||
+    offscreen.height !== params.backingSize
+  ) {
+    offscreen.width = params.backingSize;
+    offscreen.height = params.backingSize;
+  }
+
+  const offCtx = offscreen.getContext("2d");
+  if (!offCtx) return null;
+
+  const cx = params.size / 2;
+  const cy = params.size / 2;
+  offCtx.setTransform(params.dpr, 0, 0, params.dpr, 0, 0);
+  offCtx.clearRect(0, 0, params.size, params.size);
+  offCtx.save();
+  offCtx.translate(cx, cy);
+  drawWheelDiscContent(offCtx, {
+    slices: params.slices,
+    size: params.size,
+    wheelRadius: params.wheelRadius,
+    hubRadius: params.hubRadius,
+  });
+  offCtx.restore();
+
+  discCacheMap.set(targetCanvas, {
+    slices: params.slices,
+    size: params.size,
+    dpr: params.dpr,
+    fontStatus,
+    canvas: offscreen,
+  });
+
+  return offscreen;
+}
+
 function getContrastingTextColor(hexColor: string): {
   fill: string;
   shadow: string;
@@ -152,108 +347,59 @@ export function renderWheelFrame(
     return;
   }
 
-  // 3. Rotating wheel wedges & radial labels
+  // 3. Rotating wheel wedges & radial labels (offscreen cached disc + live pointer highlight)
+  const discCanvas = getOrBuildDiscCanvas(canvas, {
+    slices,
+    size,
+    dpr,
+    backingSize,
+    wheelRadius,
+    hubRadius,
+  });
+
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(wheelAngle);
 
-  for (const slice of slices) {
+  if (discCanvas) {
+    ctx.drawImage(discCanvas, -cx, -cy, size, size);
+  } else {
+    drawWheelDiscContent(ctx, {
+      slices,
+      size,
+      wheelRadius,
+      hubRadius,
+    });
+  }
+
+  // Crisp outer rim highlight on the slice currently aligned with 0 rad pointer
+  if (activeSlice) {
+    ctx.save();
     ctx.beginPath();
     if (slices.length === 1) {
-      ctx.arc(0, 0, wheelRadius, 0, TWO_PI);
-    } else {
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, wheelRadius, slice.startAngle, slice.endAngle);
-      ctx.closePath();
-    }
-    ctx.fillStyle = slice.entry.color;
-    ctx.fill();
-
-    // Crisp outer rim highlight on the slice currently aligned with 0 rad pointer
-    if (activeSlice && activeSlice.entry.id === slice.entry.id) {
-      ctx.save();
-      ctx.beginPath();
+      ctx.arc(0, 0, wheelRadius - 2.5, 0, TWO_PI);
+    } else if (activeSlice.sweepAngle >= 0.024) {
       ctx.arc(
         0,
         0,
         wheelRadius - 2.5,
-        slice.startAngle,
-        slices.length === 1 ? TWO_PI : slice.endAngle,
+        activeSlice.startAngle,
+        activeSlice.endAngle,
       );
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // Seam lines between wedges
-  if (slices.length > 1) {
-    ctx.lineWidth = 1.75;
-    ctx.strokeStyle = "#0B0C0F";
-    for (const slice of slices) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(
-        Math.cos(slice.startAngle) * wheelRadius,
-        Math.sin(slice.startAngle) * wheelRadius,
+    } else {
+      const halfArc = 0.012;
+      ctx.arc(
+        0,
+        0,
+        wheelRadius - 2.5,
+        activeSlice.midAngle - halfArc,
+        activeSlice.midAngle + halfArc,
       );
-      ctx.stroke();
     }
-  }
-
-  // Radial labels anchored near the outer rim, upright when aligned at 0 rad
-  const outerTextPadding = Math.max(14, wheelRadius * 0.068);
-  const innerTextLimit = hubRadius + Math.max(10, wheelRadius * 0.045);
-  const maxLabelWidth = wheelRadius - outerTextPadding - innerTextLimit;
-
-  for (const slice of slices) {
-    if (slice.sweepAngle < 0.055 || maxLabelWidth <= 20) continue;
-
-    const chordAtMidRadius =
-      2 * (wheelRadius * 0.62) * Math.sin(Math.min(Math.PI / 2, slice.sweepAngle / 2));
-    const idealFontSize = Math.min(
-      Math.max(11, wheelRadius * 0.064),
-      Math.max(11, chordAtMidRadius * 0.46),
-      16.5,
-    );
-
-    if (chordAtMidRadius < 11) continue;
-
-    const { fill, shadow } = getContrastingTextColor(slice.entry.color);
-
-    ctx.save();
-    ctx.rotate(slice.midAngle);
-    ctx.font = `600 ${Math.round(idealFontSize)}px "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-
-    const fitted = truncateToWidth(ctx, slice.entry.text.trim(), maxLabelWidth);
-    if (fitted) {
-      ctx.shadowColor = shadow;
-      ctx.shadowBlur = 2;
-      ctx.shadowOffsetY = 1;
-      ctx.fillStyle = fill;
-      ctx.fillText(fitted, wheelRadius - outerTextPadding, 0);
-    }
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
     ctx.restore();
-  }
-
-  // Machined boundary pins at slice seams
-  if (slices.length > 1 && slices.length <= 48) {
-    const pinOrbit = wheelRadius - Math.max(5, wheelRadius * 0.025);
-    const pinRadius = Math.max(2.2, Math.min(3.4, size * 0.006));
-    for (const slice of slices) {
-      const px = Math.cos(slice.startAngle) * pinOrbit;
-      const py = Math.sin(slice.startAngle) * pinOrbit;
-      ctx.beginPath();
-      ctx.arc(px, py, pinRadius, 0, TWO_PI);
-      ctx.fillStyle = "#F4F4F6";
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(9, 9, 11, 0.75)";
-      ctx.stroke();
-    }
   }
 
   ctx.restore();

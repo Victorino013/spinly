@@ -16,6 +16,7 @@ import {
   sampleSpinAngle,
   stepFlapperPhysics,
   type FlapperState,
+  type WheelSlice,
 } from "@/modules/wheel-engine";
 import { renderWheelFrame } from "@/modules/wheel-renderer";
 import { useWheelStore } from "@/modules/wheel-store";
@@ -41,7 +42,7 @@ export function WheelStage() {
 
   const [canvasSize, setCanvasSize] = useState<number>(480);
   const [dpr, setDpr] = useState<number>(1);
-  const [liveSliceId, setLiveSliceId] = useState<string | null>(null);
+  const [liveSlice, setLiveSlice] = useState<WheelSlice | null>(null);
 
   const slices = useMemo(() => computeWheelSlices(entries), [entries]);
 
@@ -103,8 +104,7 @@ export function WheelStage() {
       canvas.dataset.maxFlapperAngle = String(maxFlapperDeflectionRef.current);
 
       const pointed = resolveSliceAtPointer(slices, angle);
-      const nextId = pointed ? pointed.entry.id : null;
-      setLiveSliceId((prev) => (prev === nextId ? prev : nextId));
+      setLiveSlice((prev) => (prev?.entry === pointed?.entry ? prev : pointed));
     },
     [canvasSize, dpr, slices],
   );
@@ -202,12 +202,11 @@ export function WheelStage() {
   }, [activePlan, slices, paintAtAngle, completeSpin]);
 
   const currentPointedSlice = useMemo(() => {
-    if (liveSliceId) {
-      const match = slices.find((s) => s.entry.id === liveSliceId);
-      if (match) return match;
+    if (isSpinning && liveSlice) {
+      return liveSlice;
     }
     return resolveSliceAtPointer(slices, wheelAngle);
-  }, [slices, liveSliceId, wheelAngle]);
+  }, [isSpinning, liveSlice, slices, wheelAngle]);
 
   const canSpin = slices.length > 0 && !isSpinning;
 

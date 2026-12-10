@@ -179,4 +179,27 @@ USR-0050,Paula,Ramírez,,F,paula.ramirez@empresa.org,+52 55 653-2320,1971-03-18,
       ]);
     }
   });
+
+  it("imports 1,000+ row CSV tables cleanly without losing rows or including summary footers", () => {
+    const header = "ID,Nombre,Apellido,Departamento,Estado";
+    const rows = Array.from(
+      { length: 1000 },
+      (_, idx) => `${idx + 1},Persona ${idx + 1},Apellido ${idx + 1},Ventas,Activo`,
+    );
+    const footer = "\n,,\n,Total de Registros,1000";
+    const csv = [header, ...rows].join("\n") + footer;
+
+    const parsed = parseImportPayload({
+      fileName: "mil-registros.csv",
+      bytes: toBytes(csv),
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok || parsed.source.kind !== "tabular") return;
+
+    const preview = buildImportedEntries(parsed.source);
+    expect(preview.entries).toHaveLength(1000);
+    expect(preview.entries[0]?.text).toBe("Persona 1 Apellido 1");
+    expect(preview.entries[999]?.text).toBe("Persona 1000 Apellido 1000");
+  });
 });

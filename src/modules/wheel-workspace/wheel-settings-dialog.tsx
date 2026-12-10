@@ -21,6 +21,11 @@ import {
   type SoundSettings,
   type SpinSoundId,
 } from "@/modules/audio-engine";
+import {
+  DEFAULT_SPIN_DURATION_SECONDS,
+  MAX_SPIN_DURATION_SECONDS,
+  MIN_SPIN_DURATION_SECONDS,
+} from "@/modules/wheel-engine";
 import { useWheelStore } from "@/modules/wheel-store";
 import {
   WINNER_EFFECT_OPTIONS,
@@ -29,6 +34,16 @@ import {
 } from "@/modules/winner-effects";
 
 type SettingsTab = "spinning" | "post-spin" | "design";
+
+const SPIN_DURATION_PRESETS = [5, 8, 15, 30, 60, 120] as const;
+
+function clampDraftDuration(seconds: number): number {
+  if (!Number.isFinite(seconds)) return DEFAULT_SPIN_DURATION_SECONDS;
+  return Math.min(
+    MAX_SPIN_DURATION_SECONDS,
+    Math.max(MIN_SPIN_DURATION_SECONDS, Math.round(seconds)),
+  );
+}
 
 function VolumeIcon({ volume }: { volume: number }) {
   if (volume <= 0) {
@@ -98,8 +113,19 @@ function WheelSettingsModalBody() {
   const [draftSound, setDraftSound] = useState<SoundSettings>(storedSound);
   const [draftEffects, setDraftEffects] =
     useState<WinnerEffectsConfig>(storedEffects);
-  const [draftDuration, setDraftDuration] = useState<number>(storedDuration);
+  const [draftDuration, setDraftDuration] = useState<number>(
+    clampDraftDuration(storedDuration),
+  );
+  const [durationInputText, setDurationInputText] = useState<string>(
+    String(clampDraftDuration(storedDuration)),
+  );
   const [showSpeechTooltip, setShowSpeechTooltip] = useState(false);
+
+  const selectDuration = (seconds: number) => {
+    const clamped = clampDraftDuration(seconds);
+    setDraftDuration(clamped);
+    setDurationInputText(String(clamped));
+  };
 
   const handleCancel = () => {
     stopSound();
@@ -111,7 +137,7 @@ function WheelSettingsModalBody() {
     applyWheelSettings({
       soundSettings: draftSound,
       winnerEffects: draftEffects,
-      spinDuration: draftDuration,
+      spinDuration: clampDraftDuration(draftDuration),
     });
   };
 
@@ -346,7 +372,7 @@ function WheelSettingsModalBody() {
                       Duración del giro
                     </label>
                     <p className="mt-0.5 text-xs text-[#8E93A4]">
-                      Controla el tiempo total de desaceleración y suspenso final (3 s a 15 s).
+                      Controla el tiempo total de desaceleración y suspenso final ({MIN_SPIN_DURATION_SECONDS} s a {MAX_SPIN_DURATION_SECONDS} s).
                     </p>
                   </div>
                   <span
@@ -363,20 +389,73 @@ function WheelSettingsModalBody() {
                     id="spin-duration-slider"
                     data-testid="spin-duration-slider"
                     type="range"
-                    min={3}
-                    max={15}
+                    min={MIN_SPIN_DURATION_SECONDS}
+                    max={MAX_SPIN_DURATION_SECONDS}
                     step={1}
                     value={draftDuration}
-                    onChange={(e) =>
-                      setDraftDuration(
-                        Number.parseInt(e.target.value, 10) || 8,
-                      )
-                    }
+                    onChange={(e) => {
+                      const parsed = Number.parseInt(e.target.value, 10);
+                      selectDuration(
+                        Number.isFinite(parsed)
+                          ? parsed
+                          : DEFAULT_SPIN_DURATION_SECONDS,
+                      );
+                    }}
                     className="studio-range flex-1"
                   />
-                  <span className="w-8 text-right text-xs font-medium text-[#B4B8C5] tabular-nums">
-                    {draftDuration}s
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      data-testid="spin-duration-input"
+                      aria-label="Duración del giro en segundos"
+                      min={MIN_SPIN_DURATION_SECONDS}
+                      max={MAX_SPIN_DURATION_SECONDS}
+                      step={1}
+                      value={durationInputText}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setDurationInputText(raw);
+                        const parsed = Number.parseInt(raw, 10);
+                        if (Number.isFinite(parsed)) {
+                          setDraftDuration(clampDraftDuration(parsed));
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number.parseInt(durationInputText, 10);
+                        selectDuration(
+                          Number.isFinite(parsed) ? parsed : draftDuration,
+                        );
+                      }}
+                      className="w-16 rounded-lg border border-[#282C3A] bg-[#10131A] px-2 py-1 text-right text-xs font-medium text-[#F4F4F6] tabular-nums focus:border-[#4A5068] focus:outline-none"
+                    />
+                    <span className="text-xs font-medium text-[#8E93A4]">
+                      s
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  className="mt-2.5 flex flex-wrap items-center gap-1.5"
+                  aria-label="Duraciones rápidas"
+                >
+                  {SPIN_DURATION_PRESETS.map((preset) => {
+                    const isActive = draftDuration === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        data-testid={`spin-duration-preset-${preset}`}
+                        onClick={() => selectDuration(preset)}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                          isActive
+                            ? "border-[#F4F4F6] bg-[#242938] text-[#F4F4F6]"
+                            : "border-[#232734] bg-[#141720] text-[#9498A6] hover:border-[#32374A] hover:text-[#E2E5EE]"
+                        }`}
+                      >
+                        {preset}s
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -679,7 +758,7 @@ function WheelSettingsModalBody() {
                 Acabado de estudio de alta precisión
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-[#9498A6]">
-                La ruleta se dibuja actualmente con escalado nítido para pantallas de alta densidad, tipografía con contraste óptico automático y clavijas perimetrales en cada unión. Próximamente podrás personalizar emblemas centrales, temas del bisel y duración del giro desde esta sección.
+                La ruleta se dibuja actualmente con escalado nítido para pantallas de alta densidad, tipografía con contraste óptico automático y clavijas perimetrales en cada unión. Próximamente podrás personalizar emblemas centrales y temas del bisel desde esta sección.
               </p>
             </div>
           )}

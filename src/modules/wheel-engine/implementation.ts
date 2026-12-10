@@ -9,6 +9,8 @@ import type {
 } from "./types";
 
 export const TWO_PI = Math.PI * 2;
+export const MIN_SPIN_DURATION_SECONDS = 3;
+export const MAX_SPIN_DURATION_SECONDS = 120;
 export const DEFAULT_SPIN_DURATION_SECONDS = 8;
 export const DEFAULT_SPIN_DURATION_MS = DEFAULT_SPIN_DURATION_SECONDS * 1000;
 
@@ -29,7 +31,8 @@ export function cryptoRandomUnit(): number {
  */
 export function normalizeAngle(angle: number): number {
   if (!Number.isFinite(angle)) return 0;
-  const wrapped = ((angle % TWO_PI) + TWO_PI) % TWO_PI;
+  const mod = angle % TWO_PI;
+  const wrapped = mod < 0 ? mod + TWO_PI : mod;
   return wrapped >= TWO_PI || Object.is(wrapped, -0) ? 0 : wrapped;
 }
 
@@ -76,6 +79,39 @@ export function computeWheelSlices(
 }
 
 /**
+ * Resolves the exact slice containing a wheel-local angle in [0, 2π)
+ * using O(log N) binary search over contiguous slices.
+ */
+function findSliceByLocalAngle(
+  slices: readonly WheelSlice[],
+  localAngle: number,
+): WheelSlice | null {
+  if (slices.length === 0) {
+    return null;
+  }
+  if (slices.length === 1) {
+    return slices[0] ?? null;
+  }
+
+  let low = 0;
+  let high = slices.length - 1;
+
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const slice = slices[mid]!;
+    if (localAngle < slice.startAngle) {
+      high = mid - 1;
+    } else if (localAngle >= slice.endAngle) {
+      low = mid + 1;
+    } else {
+      return slice;
+    }
+  }
+
+  return slices[slices.length - 1] ?? null;
+}
+
+/**
  * Resolves the exact slice located under the fixed pointer at 0 radians
  * for a given wheel rotation angle.
  */
@@ -88,14 +124,7 @@ export function resolveSliceAtPointer(
   }
 
   const pointerAngle = getPointerLocalAngle(wheelAngle);
-
-  for (const slice of slices) {
-    if (pointerAngle >= slice.startAngle && pointerAngle < slice.endAngle) {
-      return slice;
-    }
-  }
-
-  return slices[slices.length - 1] ?? null;
+  return findSliceByLocalAngle(slices, pointerAngle);
 }
 
 /**
@@ -160,14 +189,20 @@ export function createSpinPlan(
   }
 
   const random = options.random ?? cryptoRandomUnit;
-  const minRevolutions = Math.max(1, Math.floor(options.minRevolutions ?? 6));
-  const maxRevolutions = Math.max(
-    minRevolutions,
-    Math.floor(options.maxRevolutions ?? 9),
-  );
   const durationMs = Math.max(
     500,
     options.durationMs ?? DEFAULT_SPIN_DURATION_MS,
+  );
+  const durationScale = Math.max(1, durationMs / DEFAULT_SPIN_DURATION_MS);
+  const defaultMinRevs = Math.round(6 * durationScale);
+  const defaultMaxRevs = Math.round(9 * durationScale);
+  const minRevolutions = Math.max(
+    1,
+    Math.floor(options.minRevolutions ?? defaultMinRevs),
+  );
+  const maxRevolutions = Math.max(
+    minRevolutions,
+    Math.floor(options.maxRevolutions ?? defaultMaxRevs),
   );
 
   const initialAngle = normalizeAngle(currentAngle);
@@ -176,14 +211,9 @@ export function createSpinPlan(
     minRevolutions + Math.floor(random() * spanRevolutions);
 
   // Step 1: Select winning slice strictly proportional to weight (exact share)
-  const selectionPoint = random() * TWO_PI;
-  let chosenSlice = slices[slices.length - 1]!;
-  for (const slice of slices) {
-    if (selectionPoint >= slice.startAngle && selectionPoint < slice.endAngle) {
-      chosenSlice = slice;
-      break;
-    }
-  }
+  const selectionPoint = normalizeAngle(random() * TWO_PI);
+  const chosenSlice =
+    findSliceByLocalAngle(slices, selectionPoint) ?? slices[slices.length - 1]!;
 
   // Step 2: Sample uniformly within the chosen slice while keeping clearance
   // larger than peg engagement radius so the pointer always settles flat at 0 rad

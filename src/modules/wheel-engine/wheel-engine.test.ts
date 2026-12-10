@@ -114,4 +114,81 @@ describe("wheel-engine interface", () => {
     // Within 'd' ([1.5π, 2π)): angle 0.1 (local 1.968π) to 0.2 (local 1.936π) stays inside 'd'
     expect(hasCrossedSliceBoundary(slices, 0.1, 0.2)).toBe(false);
   });
+
+  it("handles 1,000 visible slices accurately with O(log N) resolution and spin planning", () => {
+    const largeEntries: WheelEntry[] = Array.from({ length: 1000 }, (_, i) => ({
+      id: `item-${i}`,
+      text: `Registro ${i + 1}`,
+      color: i % 2 === 0 ? "#E11D48" : "#2563EB",
+      weight: 1,
+      hidden: false,
+    }));
+
+    const slices = computeWheelSlices(largeEntries);
+    expect(slices).toHaveLength(1000);
+    expect(slices[0]!.startAngle).toBe(0);
+    expect(slices[999]!.endAngle).toBe(TWO_PI);
+
+    for (const idx of [0, 1, 347, 601, 999]) {
+      const targetSlice = slices[idx]!;
+      expect(resolveSliceAtPointer(slices, -targetSlice.midAngle)?.entry.id).toBe(
+        targetSlice.entry.id,
+      );
+      expect(resolveSliceAtPointer(slices, -targetSlice.startAngle)?.entry.id).toBe(
+        targetSlice.entry.id,
+      );
+    }
+
+    for (let i = 0; i < 20; i += 1) {
+      const plan = createSpinPlan(slices, i * 0.41);
+      expect(plan).not.toBeNull();
+      const settled = sampleSpinAngle(plan!, plan!.durationMs);
+      expect(settled.done).toBe(true);
+      expect(resolveSliceAtPointer(slices, settled.angle)?.entry.id).toBe(
+        plan!.expectedWinner.entry.id,
+      );
+    }
+  });
+
+  it("scales default revolutions proportionally for extended spin durations (30s, 60s, 120s) while honoring explicit overrides", () => {
+    const slices = computeWheelSlices(sampleEntries);
+
+    const plan8s = createSpinPlan(slices, 0, {
+      durationMs: 8000,
+      random: () => 0.5,
+    })!;
+    const plan60s = createSpinPlan(slices, 0, {
+      durationMs: 60000,
+      random: () => 0.5,
+    })!;
+    const plan120s = createSpinPlan(slices, 0, {
+      durationMs: 120000,
+      random: () => 0.5,
+    })!;
+
+    expect(plan60s.durationMs).toBe(60000);
+    expect(plan120s.durationMs).toBe(120000);
+    expect(plan60s.targetAngle - plan60s.initialAngle).toBeGreaterThan(
+      (plan8s.targetAngle - plan8s.initialAngle) * 5,
+    );
+    expect(plan120s.targetAngle - plan120s.initialAngle).toBeGreaterThan(
+      (plan60s.targetAngle - plan60s.initialAngle) * 1.8,
+    );
+
+    const settled120s = sampleSpinAngle(plan120s, 120000);
+    expect(settled120s.done).toBe(true);
+    expect(resolveSliceAtPointer(slices, settled120s.angle)?.entry.id).toBe(
+      plan120s.expectedWinner.entry.id,
+    );
+
+    // Explicit min/max revolutions overrides still apply verbatim
+    const explicitPlan = createSpinPlan(slices, 0, {
+      durationMs: 60000,
+      minRevolutions: 4,
+      maxRevolutions: 4,
+      random: () => 0.25,
+    })!;
+    expect(explicitPlan.targetAngle).toBeGreaterThanOrEqual(4 * TWO_PI);
+    expect(explicitPlan.targetAngle).toBeLessThan(5 * TWO_PI);
+  });
 });
